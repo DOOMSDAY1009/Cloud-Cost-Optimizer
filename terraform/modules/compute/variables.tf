@@ -1,0 +1,12 @@
+variable "name_prefix" { type = string }
+variable "vpc_id" { type = string }
+variable "public_subnet_ids" { type = list(string) }
+variable "instance_type" { type = string }
+variable "ssh_key_name" { type = string }
+variable "asg_min_size" { type = number }
+variable "asg_max_size" { type = number }
+variable "asg_desired_capacity" { type = number }
+variable "scale_out_cpu_threshold" { type = number }
+variable "scale_in_cpu_threshold" { type = number }
+variable "reports_bucket_name" { type = string }
+variable "sns_topic_arn" { type = string }

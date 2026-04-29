@@ -1,0 +1,17 @@
+plugin: amazon.aws.aws_ec2
+regions:
+  - us-east-1
+filters:
+  tag:AnsibleRole: dashboard
+  instance-state-name: running
+keyed_groups:
+  - key: tags.AnsibleRole
+    prefix: role
+  - key: placement.region
+    prefix: region
+hostnames:
+  - tag:Name
+  - dns-name
+  - private-ip-address
+compose:
+  ansible_host: public_ip_address | default(private_ip_address)

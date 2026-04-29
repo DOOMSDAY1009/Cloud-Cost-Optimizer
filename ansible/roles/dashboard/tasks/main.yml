@@ -1,0 +1,48 @@
+---
+- name: Ensure docker-compose dir
+  ansible.builtin.file:
+    path: /opt/dashboard
+    state: directory
+    owner: dashboard
+    group: dashboard
+    mode: "0755"
+
+- name: Deploy docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/dashboard/docker-compose.yml
+    owner: dashboard
+    group: dashboard
+    mode: "0644"
+  notify: restart dashboard
+
+- name: Deploy systemd unit
+  ansible.builtin.template:
+    src: dashboard.service.j2
+    dest: /etc/systemd/system/dashboard.service
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart dashboard
+
+- name: Pull latest image
+  community.docker.docker_image:
+    name: "{{ dashboard_image }}"
+    source: pull
+    force_source: true
+
+- name: Enable and start dashboard service
+  ansible.builtin.systemd:
+    name: dashboard
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for dashboard health
+  ansible.builtin.uri:
+    url: "http://localhost:{{ dashboard_port }}/health"
+    status_code: 200
+  register: result
+  until: result.status == 200
+  retries: 12
+  delay: 5

@@ -1,0 +1,12 @@
+---
+- name: Configure dashboard EC2 instances
+  hosts: role_dashboard
+  become: true
+  gather_facts: true
+
+  roles:
+    - common
+    - docker
+    - nodejs
+    - monitoring
+    - dashboard

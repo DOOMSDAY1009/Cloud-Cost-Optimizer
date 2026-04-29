@@ -1,0 +1,127 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      apply_terraform:
+        description: "Run terraform apply?"
+        type: boolean
+        default: true
+      run_ansible:
+        description: "Run Ansible playbook?"
+        type: boolean
+        default: true
+
+permissions:
+  id-token: write     # OIDC into AWS
+  contents: read
+  packages: write     # push to GHCR
+
+env:
+  AWS_REGION: us-east-1
+  TF_BACKEND_BUCKET: ${{ vars.TF_BACKEND_BUCKET }}
+  TF_BACKEND_KEY: cloud-cost-optimizer/terraform.tfstate
+  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/cloud-cost-optimizer-dashboard
+
+jobs:
+  build-and-push-image:
+    name: Build & push dashboard image
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: meta
+        run: echo "tag=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: dashboard
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:latest
+            ${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  terraform:
+    name: Terraform apply
+    needs: build-and-push-image
+    if: ${{ github.event_name == 'push' || inputs.apply_terraform }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    outputs:
+      api_endpoint: ${{ steps.outputs.outputs.api_endpoint }}
+      asg_name:     ${{ steps.outputs.outputs.asg_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region:     ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.7.5 }
+
+      - run: |
+          terraform init \
+            -backend-config="bucket=${{ env.TF_BACKEND_BUCKET }}" \
+            -backend-config="key=${{ env.TF_BACKEND_KEY }}" \
+            -backend-config="region=${{ env.AWS_REGION }}"
+
+      - run: terraform apply -auto-approve -var "alert_email=${{ vars.ALERT_EMAIL }}"
+
+      - id: outputs
+        run: |
+          echo "api_endpoint=$(terraform output -raw api_endpoint)" >> "$GITHUB_OUTPUT"
+          echo "asg_name=$(terraform output -raw asg_name)"          >> "$GITHUB_OUTPUT"
+
+  ansible:
+    name: Ansible configure
+    needs: [build-and-push-image, terraform]
+    if: ${{ github.event_name == 'push' || inputs.run_ansible }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region:     ${{ env.AWS_REGION }}
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+
+      - run: |
+          pip install "ansible-core>=2.16" boto3 botocore
+          ansible-galaxy collection install -r ansible/requirements.yml
+
+      - name: Write SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/cco-key.pem
+          chmod 600 ~/.ssh/cco-key.pem
+
+      - name: Run playbook
+        working-directory: ansible
+        env:
+          DASHBOARD_IMAGE: ${{ env.IMAGE_NAME }}:${{ needs.build-and-push-image.outputs.image_tag }}
+          DASHBOARD_API_ENDPOINT: ${{ needs.terraform.outputs.api_endpoint }}
+        run: |
+          ansible-playbook site.yml \
+            -e "dashboard_image=$DASHBOARD_IMAGE" \
+            -e "dashboard_api_endpoint=$DASHBOARD_API_ENDPOINT"

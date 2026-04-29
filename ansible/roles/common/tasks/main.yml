@@ -1,0 +1,37 @@
+---
+- name: Update package cache
+  ansible.builtin.dnf:
+    update_cache: true
+  changed_when: false
+
+- name: Install base packages
+  ansible.builtin.dnf:
+    name:
+      - git
+      - curl
+      - jq
+      - htop
+      - python3
+      - python3-pip
+      - amazon-cloudwatch-agent
+      - awscli
+    state: present
+
+- name: Set timezone to UTC
+  community.general.timezone:
+    name: Etc/UTC
+
+- name: Create app user
+  ansible.builtin.user:
+    name: dashboard
+    shell: /bin/bash
+    create_home: true
+    state: present
+
+- name: Ensure /opt/dashboard exists
+  ansible.builtin.file:
+    path: /opt/dashboard
+    state: directory
+    owner: dashboard
+    group: dashboard
+    mode: "0755"

@@ -1,0 +1,4 @@
+---
+dashboard_image: "ghcr.io/your-org/cloud-cost-optimizer-dashboard:latest"
+dashboard_port: 3000
+dashboard_api_endpoint: ""

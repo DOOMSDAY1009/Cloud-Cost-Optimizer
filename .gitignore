@@ -1,0 +1,33 @@
+# Terraform
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+terraform/modules/*/build/
+
+# Lambda build artifacts
+**/__pycache__/
+*.pyc
+
+# Node
+node_modules/
+dashboard/dist/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Secrets
+.env
+.env.local
+*.pem
+ansible/inventory/hosts.ini
